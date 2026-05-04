@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Global Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isSignedIn() {
+       return request.auth != null;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidId(id) {
+       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // ===============================================================
+    // Validations
+    // ===============================================================
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['name', 'owner_id'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.owner_id is string && data.owner_id == request.auth.uid
+        && (data.get('subscription_plan', '') is string)
+        && (data.get('subscription_status', '') is string)
+        && (data.get('org_type', '') is string);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role'])
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 100
+        && data.role is string && data.role.size() > 0 && data.role.size() <= 50
+        && (data.get('workspace_id', '') is string)
+        && (data.get('department_id', '') is string)
+        && (data.get('role_id', '') is string)
+        && (data.get('phone', '') is string)
+        && (data.get('language', '') is string)
+        && (data.get('theme_color', '') is string)
+        && (data.get('is_dark_mode', false) is bool)
+        && (data.get('manager_id', '') is string)
+        && (data.get('kanban_columns', '') is string);
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['workspace_id', 'title'])
+        && data.workspace_id is string && data.workspace_id.size() > 0 && data.workspace_id.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 150
+        && (data.get('project_id', '') is string)
+        && (data.get('description', '') is string)
+        && (data.get('type', '') is string)
+        && (data.get('created_by', '') is string)
+        && (data.get('assigned_to_type', '') is string)
+        && (data.get('assigned_to_id', '') is string)
+        && (data.get('priority', '') is string)
+        && (data.get('status', '') is string)
+        && (data.get('due_date', '') is string)
+        && (data.get('due_time', '') is string);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /workspaces/{workspaceId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming()) && incoming().keys().size() >= 2 && incoming().keys().size() <= 10;
+      allow update: if isSignedIn() && isValidId(workspaceId) && isValidWorkspace(incoming()) && incoming().owner_id == existing().owner_id && (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'subscription_plan', 'subscription_status', 'org_type']));
+      allow delete: if isSignedIn() && existing().owner_id == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidUser(incoming()) && incoming().keys().size() >= 3 && incoming().keys().size() <= 15;
+      allow update: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidUser(incoming()) && (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'role', 'language', 'theme_color', 'is_dark_mode', 'manager_id', 'kanban_columns', 'department_id', 'role_id']));
+      allow delete: if isSignedIn() && userId == request.auth.uid;
+    }
+
+    match /tasks/{taskId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) && incoming().keys().size() >= 2 && incoming().keys().size() <= 15;
+      allow update: if isSignedIn() && isValidId(taskId) && isValidTask(incoming()) && incoming().workspace_id == existing().workspace_id && (incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'type', 'assigned_to_type', 'assigned_to_id', 'priority', 'status', 'due_date', 'due_time', 'project_id']));
+      allow delete: if isSignedIn() && existing().created_by == request.auth.uid;
+    }
+  }
+}
